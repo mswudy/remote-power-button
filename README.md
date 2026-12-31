@@ -33,8 +33,7 @@ remote-power-button/
 ├── firmware/   PlatformIO 固件、可移植协议/设置核心、本机单元测试
 ├── panel/      手机优先的静态控制页（无需构建或后端）
 ├── quick/      自托管一键控制/调试后端与页面
-├── docs/       接线、Broker/ACL、烧录校准与验收说明
-└── .github/    CI 工作流
+└── docs/       接线、Broker/ACL、烧录校准与验收说明
 ```
 
 ## 开始使用
