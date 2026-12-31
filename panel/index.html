@@ -1,0 +1,460 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src ws: wss:; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <meta name="theme-color" content="#F2F2F7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+  <title>远程电源键</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main">跳到主要内容</a>
+
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round">
+            <path d="M12 3v9"></path>
+            <path d="M6.2 6.4a8.2 8.2 0 1 0 11.6 0"></path>
+          </svg>
+        </span>
+        <h1 class="brand-name">远程电源键</h1>
+      </div>
+      <span id="conn-pill" class="pill pill-neutral" role="status" aria-live="polite">
+        <span class="pill-dot" aria-hidden="true"></span>
+        <span id="conn-text">未连接</span>
+      </span>
+    </div>
+  </header>
+
+  <main id="main" class="page">
+    <!-- Global alerts / safety gates. Always visible regardless of the active tab. -->
+    <div id="page-alert" class="alert alert-danger" role="alert" hidden></div>
+    <div id="env-warning" class="alert alert-warn" role="status" hidden></div>
+
+    <section id="unresolved-card" class="card gate-card" role="alert" aria-labelledby="unresolved-title" hidden>
+      <div class="gate-head">
+        <span class="gate-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3 2.8 19.5h18.4L12 3Z"></path>
+            <path d="M12 9.5v4.5"></path>
+            <path d="M12 17.2h.01"></path>
+          </svg>
+        </span>
+        <div>
+          <h2 id="unresolved-title">结果未知，请先检查电脑</h2>
+          <p id="unresolved-desc" class="gate-desc"></p>
+        </div>
+      </div>
+      <p id="unresolved-late" class="gate-late" hidden></p>
+      <p id="unresolved-conn" class="gate-conn" hidden></p>
+      <button type="button" id="btn-confirm-unresolved" class="btn btn-danger btn-block btn-large">我已检查电脑，确认结束未决操作</button>
+      <p class="fineprint">确认只会结束本地未决记录，<strong>不会重发指令</strong>；之后的新操作会生成新的操作 ID。</p>
+    </section>
+
+    <section id="pending-card" class="card pending-card" role="status" aria-live="polite" aria-labelledby="pending-title" hidden>
+      <div class="pending-head">
+        <span class="spinner" aria-hidden="true"></span>
+        <div>
+          <h2 id="pending-title">操作进行中</h2>
+          <p id="pending-stage" class="pending-stage"></p>
+        </div>
+      </div>
+      <p id="pending-detail" class="pending-detail"></p>
+      <dl class="pending-meta">
+        <div><dt>目标设备</dt><dd id="pending-target"></dd></div>
+        <div><dt>操作 ID</dt><dd id="pending-id" class="mono"></dd></div>
+      </dl>
+      <p class="fineprint">请保持页面打开，不要重复点击。若断线、发布失败或超时，本操作会转为“结果未知，请先检查电脑”，需要你明确确认后才能继续。</p>
+    </section>
+
+    <!-- ============================== 控制 ============================== -->
+    <section id="panel-control" class="tab-panel" role="tabpanel" aria-labelledby="tab-control" tabindex="-1" hidden>
+      <div class="page-heading">
+        <h2 class="large-title">控制</h2>
+        <p class="page-lead">确认设备状态，然后按一次电源键。</p>
+      </div>
+
+      <section class="callout callout-boundary" aria-labelledby="boundary-title">
+        <div class="callout-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3 2.8 19.5h18.4L12 3Z"></path>
+            <path d="M12 9.5v4.5"></path>
+            <path d="M12 17.2h.01"></path>
+          </svg>
+        </div>
+        <div>
+          <h3 id="boundary-title">这只是“点按电源键”，不是电脑状态开关</h3>
+          <p>设备会替你真实地短按一次电脑电源键；它不显示、也不保证电脑当前的开机或关机状态，结果取决于系统设置和电脑当前状态。</p>
+        </div>
+      </section>
+
+      <section class="card status-card" aria-labelledby="state-title">
+        <div class="card-head">
+          <h2 id="state-title" class="section-title">设备状态</h2>
+          <span id="state-updated" class="tag">未收到状态</span>
+        </div>
+        <div class="status-pills">
+          <div class="status-pill"><span class="status-label">在线</span><span id="stat-online" class="status-value" data-tone="neutral">未知</span></div>
+          <div class="status-pill"><span class="status-label">就绪</span><span id="stat-ready" class="status-value" data-tone="neutral">未知</span></div>
+          <div class="status-pill"><span class="status-label">已校准</span><span id="stat-calibrated" class="status-value" data-tone="neutral">未知</span></div>
+        </div>
+        <dl class="status-meta">
+          <div><dt>强制关机</dt><dd id="stat-force" data-tone="neutral">未知</dd></div>
+          <div><dt>固件版本</dt><dd id="stat-firmware" data-tone="plain">未知</dd></div>
+        </dl>
+        <p class="fineprint">来自设备的保留 <code>state</code> 与 MQTT 遗嘱（LWT）；仅表示设备自身状态，不代表电脑开关机状态。</p>
+      </section>
+
+      <section class="card action-card" aria-labelledby="action-title">
+        <div class="card-head">
+          <h2 id="action-title" class="section-title">电源键</h2>
+          <span class="tag">真实触发</span>
+        </div>
+        <p class="section-note">每次操作都会真实触发电脑电源键一次，不是开/关机状态切换。请确认设备已正确对准且周围安全。</p>
+
+        <div id="control-empty" class="empty-state" hidden>
+          <span class="empty-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M12 3v9"></path>
+              <path d="M6.2 6.4a8.2 8.2 0 1 0 11.6 0"></path>
+            </svg>
+          </span>
+          <h3 id="control-empty-title" class="empty-title"></h3>
+          <p id="control-empty-text" class="empty-text"></p>
+          <div class="empty-actions">
+            <button type="button" id="btn-go-connect" class="btn btn-primary" data-goto-tab="connection" hidden>去连接</button>
+            <button type="button" id="btn-go-calibrate" class="btn btn-primary" data-goto-tab="calibration" hidden>开始校准</button>
+          </div>
+        </div>
+
+        <button type="button" id="btn-tap" class="tap-button" disabled>
+          <span class="tap-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+              <path d="M12 3v9"></path>
+              <path d="M6.2 6.4a8.2 8.2 0 1 0 11.6 0"></path>
+            </svg>
+          </span>
+          <span class="tap-label">点按电源键</span>
+          <span class="tap-sub">真实触发一次短按 · 不会切换开关机状态</span>
+        </button>
+        <p id="action-hint" class="hint action-hint" role="status" aria-live="polite">请先连接并等待设备状态。</p>
+
+        <button type="button" id="btn-force-off" class="force-btn" hidden disabled>
+          <span class="force-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+              <path d="M12 3v9"></path>
+              <path d="M6.2 6.4a8.2 8.2 0 1 0 11.6 0"></path>
+              <path d="M4 4l16 16"></path>
+            </svg>
+          </span>
+          <span class="force-text"><span class="force-label">强制关机</span><span id="force-sub" class="force-sub">长按电源键</span></span>
+        </button>
+      </section>
+    </section>
+
+    <!-- ============================== 校准 ============================== -->
+    <section id="panel-calibration" class="tab-panel" role="tabpanel" aria-labelledby="tab-calibration" tabindex="-1" hidden>
+      <div class="page-heading">
+        <h2 class="large-title">校准</h2>
+        <p class="page-lead">在网页里完成初始校准、微调角度和测试点按。</p>
+      </div>
+
+      <section class="card cal-progress-card" aria-labelledby="calibration-progress-title">
+        <div class="cal-progress-head">
+          <span id="calibration-badge" class="badge badge-neutral">等待设备</span>
+          <h2 id="calibration-progress-title" class="section-title">校准进度</h2>
+        </div>
+        <ol class="steps" aria-label="校准步骤">
+          <li id="step-rest" class="step" data-state="pending" aria-current="false">
+            <span class="step-number" aria-hidden="true">1</span>
+            <span class="step-label">静止位</span>
+          </li>
+          <li id="step-press" class="step" data-state="pending" aria-current="false">
+            <span class="step-number" aria-hidden="true">2</span>
+            <span class="step-label">按压位</span>
+          </li>
+          <li id="step-test" class="step" data-state="pending" aria-current="false">
+            <span class="step-number" aria-hidden="true">3</span>
+            <span class="step-label">测试一次</span>
+          </li>
+        </ol>
+        <p id="calibration-status-note" class="cal-status-note" aria-live="polite">连接设备后，可在这里完成初始校准或继续调参。</p>
+        <div id="live-summary" class="live-summary" aria-live="polite">
+          静止 <span id="live-rest">—</span> · 按压 <span id="live-press">—</span> · 行程差 <span id="live-diff">—</span> · 点按 <span id="live-tap">—</span>
+        </div>
+
+        <div id="calibration-guide" class="cal-guide" role="note" aria-labelledby="calibration-title" hidden>
+          <h3 id="calibration-title" class="guide-title">网页校准步骤</h3>
+          <p class="cal-guide-text">初始校准：先让舵机<strong>脱开电脑或使用假按钮</strong>；调<strong>静止角度</strong>并保存 → 调<strong>按压角度</strong>与<strong>点按保持时间</strong>并保存 → 确认机械安全后再点按测试；不满意可继续微调。</p>
+          <p class="cal-warning"><strong>注意：</strong>首次保存会启用舵机并转到新的静止位，点按会真实触发电脑电源键。校准前请让舵机脱开电脑或使用假按钮；机械安全需要你自行判断。</p>
+        </div>
+        <p id="calibrated-note" class="cal-done" hidden>设备已校准。可继续微调参数；保存后到下方“测试一次点按”或控制页测试。</p>
+      </section>
+
+      <form id="config-form" novalidate autocomplete="off">
+        <section class="card config-card" aria-labelledby="config-title">
+          <div class="card-head">
+            <h2 id="config-title" class="section-title">角度</h2>
+            <span id="config-dirty-tag" class="tag tag-warn" hidden>有未保存修改</span>
+          </div>
+          <p class="hint">修改只存在于本地草稿，点击下方保存按钮才会发送。首次保存会启用舵机并转到新的静止位。</p>
+          <div class="current-config">
+            <span class="current-label">设备当前配置</span>
+            <span id="config-current" class="current-values">等待设备上报…</span>
+          </div>
+
+          <div id="conflict-box" class="conflict" role="alert" hidden>
+            <p class="conflict-title">设备配置已更新，你的草稿仍保留</p>
+            <p id="conflict-text" class="conflict-text"></p>
+            <div class="button-row">
+              <button type="button" id="btn-load-device" class="btn btn-secondary btn-small">载入设备最新配置</button>
+              <button type="button" id="btn-keep-draft" class="btn btn-warn btn-small">保留草稿并覆盖新配置</button>
+            </div>
+          </div>
+
+          <div class="param" id="param-rest">
+            <div class="param-head">
+              <label for="cfg-rest" class="param-label">静止角度 <span class="field-code">rest_deg</span></label>
+              <div class="param-value">
+                <button type="button" id="btn-rest-dec" class="stepper" aria-label="静止角度减少 0.5 度" disabled>−</button>
+                <div class="num-wrap">
+                  <input id="cfg-rest" name="rest_deg" type="number" inputmode="decimal" min="0" max="180" step="0.5" placeholder="0–180" aria-describedby="hint-rest err-rest" disabled>
+                  <span class="unit" aria-hidden="true">°</span>
+                </div>
+                <button type="button" id="btn-rest-inc" class="stepper" aria-label="静止角度增加 0.5 度" disabled>+</button>
+              </div>
+            </div>
+            <input id="slider-rest" class="slider" type="range" min="0" max="180" step="0.5" value="90" aria-label="静止角度滑块" aria-describedby="hint-rest err-rest" disabled>
+            <p id="hint-rest" class="hint param-hint">0–180°，步进 0.5°。修改静止角度会二次确认；初始校准会让舵机转到此位置。</p>
+            <p id="err-rest" class="field-error" role="alert" hidden></p>
+          </div>
+
+          <div class="param" id="param-press">
+            <div class="param-head">
+              <label for="cfg-press" class="param-label">按压角度 <span class="field-code">press_deg</span></label>
+              <div class="param-value">
+                <button type="button" id="btn-press-dec" class="stepper" aria-label="按压角度减少 0.5 度" disabled>−</button>
+                <div class="num-wrap">
+                  <input id="cfg-press" name="press_deg" type="number" inputmode="decimal" min="0" max="180" step="0.5" placeholder="0–180" aria-describedby="hint-press err-press" disabled>
+                  <span class="unit" aria-hidden="true">°</span>
+                </div>
+                <button type="button" id="btn-press-inc" class="stepper" aria-label="按压角度增加 0.5 度" disabled>+</button>
+              </div>
+            </div>
+            <input id="slider-press" class="slider" type="range" min="0" max="180" step="0.5" value="110" aria-label="按压角度滑块" aria-describedby="hint-press err-press" disabled>
+            <p id="hint-press" class="hint param-hint">0–180°，步进 0.5°；与静止角度至少相差 1.0°。这是点按时舵机转到的位置。</p>
+            <p id="err-press" class="field-error" role="alert" hidden></p>
+          </div>
+
+          <div class="metric-row" aria-live="polite">
+            <span class="metric-label">行程差 <span class="metric-sub">按压与静止之差</span></span>
+            <span class="metric-value"><span id="travel-diff">20.0°</span> <span id="travel-diff-state" class="metric-state" data-tone="neutral">待计算</span></span>
+          </div>
+        </section>
+
+        <section class="card config-card" aria-labelledby="hold-title">
+          <div class="card-head">
+            <h2 id="hold-title" class="section-title">保持时间</h2>
+            <span class="tag">毫秒</span>
+          </div>
+
+          <div class="param" id="param-tap">
+            <div class="param-head">
+              <label for="cfg-tap" class="param-label">点按保持时间 <span class="field-code">tap_hold_ms</span></label>
+              <div class="param-value">
+                <button type="button" id="btn-tap-dec" class="stepper" aria-label="点按保持时间减少 10 毫秒" disabled>−</button>
+                <div class="num-wrap num-wrap-ms">
+                  <input id="cfg-tap" name="tap_hold_ms" type="number" inputmode="numeric" min="50" max="2000" step="1" placeholder="50–2000" aria-describedby="hint-tap err-tap" disabled>
+                  <span class="unit" aria-hidden="true">ms</span>
+                </div>
+                <button type="button" id="btn-tap-inc" class="stepper" aria-label="点按保持时间增加 10 毫秒" disabled>+</button>
+              </div>
+            </div>
+            <input id="slider-tap" class="slider" type="range" min="50" max="2000" step="1" value="250" aria-label="点按保持时间滑块" aria-describedby="hint-tap err-tap" disabled>
+            <p id="hint-tap" class="hint param-hint">50–2000 ms 的整数；点按电源键时舵机保持按下的时间。</p>
+            <p id="err-tap" class="field-error" role="alert" hidden></p>
+          </div>
+
+          <div class="param" id="field-long" hidden>
+            <div class="param-head">
+              <label for="cfg-long" class="param-label">长按保持时间 <span class="field-code">long_hold_ms</span></label>
+              <div class="param-value">
+                <button type="button" id="btn-long-dec" class="stepper" aria-label="长按保持时间减少 100 毫秒" disabled>−</button>
+                <div class="num-wrap num-wrap-ms">
+                  <input id="cfg-long" name="long_hold_ms" type="number" inputmode="numeric" min="4000" max="10000" step="1" placeholder="4000–10000" aria-describedby="hint-long err-long" disabled>
+                  <span class="unit" aria-hidden="true">ms</span>
+                </div>
+                <button type="button" id="btn-long-inc" class="stepper" aria-label="长按保持时间增加 100 毫秒" disabled>+</button>
+              </div>
+            </div>
+            <input id="slider-long" class="slider" type="range" min="4000" max="10000" step="1" value="6000" aria-label="长按保持时间滑块" aria-describedby="hint-long err-long" disabled>
+            <p id="hint-long" class="hint param-hint">4000–10000 ms 的整数；仅当设备启用强制关机且上报长按参数时显示并发送。初始校准完成前不发送。</p>
+            <p id="err-long" class="field-error" role="alert" hidden></p>
+          </div>
+        </section>
+
+        <p id="config-summary-error" class="form-error" role="alert" hidden></p>
+        <div class="save-actions">
+          <button type="submit" id="btn-save-config" class="btn btn-primary btn-block btn-large" disabled>保存并应用</button>
+          <button type="button" id="btn-discard-draft" class="btn btn-ghost btn-block" disabled>放弃修改</button>
+        </div>
+        <p id="config-hint" class="hint config-hint" role="status" aria-live="polite"></p>
+      </form>
+
+      <section id="calibration-test-card" class="card test-card" aria-labelledby="cal-test-title">
+        <div class="card-head">
+          <h2 id="cal-test-title" class="section-title">测试一次点按</h2>
+          <span class="tag">真实触发电源键</span>
+        </div>
+        <p class="hint">仅用于验证按压角度与保持时间。与主点按使用完全相同的门控：必须已校准、就绪且没有未决操作；每次测试都会生成新的操作 ID。</p>
+        <button type="button" id="btn-test-tap" class="btn btn-success btn-block btn-large" disabled>
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true">
+            <path d="M12 3v9"></path>
+            <path d="M6.2 6.4a8.2 8.2 0 1 0 11.6 0"></path>
+          </svg>
+          <span>测试一次点按</span>
+        </button>
+        <p id="test-hint" class="hint test-hint" role="status" aria-live="polite">连接设备并等待就绪后可用。</p>
+        <button type="button" id="btn-goto-control" class="btn btn-secondary btn-block" data-goto-tab="control">去控制页</button>
+      </section>
+    </section>
+
+    <!-- ============================== 连接 ============================== -->
+    <section id="panel-connection" class="tab-panel" role="tabpanel" aria-labelledby="tab-connection" tabindex="-1">
+      <div class="page-heading">
+        <h2 class="large-title">连接</h2>
+        <p class="page-lead">填写 MQTT Broker 与操作员信息。连接信息只保存在本机浏览器。</p>
+      </div>
+
+      <form id="settings-form" novalidate autocomplete="off">
+        <div class="group-label">Broker</div>
+        <section class="card form-card" aria-labelledby="conn-title">
+          <h2 id="conn-title" class="sr-only">Broker 连接信息</h2>
+          <div class="field">
+            <label for="broker-url">Broker WSS 地址</label>
+            <input id="broker-url" name="broker-url" type="url" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="wss://你的域名:8084/mqtt" aria-describedby="hint-broker">
+            <p id="hint-broker" class="hint">浏览器直连 MQTT over WebSocket。外网必须用 <code>wss://</code>；仅本机 localhost / 127.0.0.1 测试可用 <code>ws://</code>。</p>
+          </div>
+          <div class="field">
+            <label for="username">操作员用户名</label>
+            <input id="username" name="username" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="256">
+          </div>
+          <div class="field">
+            <label for="password">操作员密码</label>
+            <input id="password" name="password" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="1024" aria-describedby="hint-password">
+            <p id="hint-password" class="hint">密码只保存在本机浏览器 localStorage，不会显示在页面或日志中。请使用仅限该设备的操作员账号，不要使用管理员密码。</p>
+          </div>
+        </section>
+
+        <div class="group-label">设备</div>
+        <section class="card form-card" aria-labelledby="device-title">
+          <h2 id="device-title" class="sr-only">设备信息</h2>
+          <div class="field">
+            <label for="device-id">设备 ID</label>
+            <input id="device-id" name="device-id" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="32" placeholder="例如：desk-power-01" aria-describedby="hint-device">
+            <p id="hint-device" class="hint">主题前缀为 <code>rpb/v1/&lt;设备ID&gt;</code>，须与固件 <code>RPB_DEVICE_ID</code> 完全一致：字母、数字、短横线 <code>-</code> 和下划线 <code>_</code>，最长 32 个字符。</p>
+          </div>
+        </section>
+
+        <p id="settings-error" class="form-error" role="alert" hidden></p>
+        <p id="connect-error" class="form-error" role="alert" hidden></p>
+
+        <div class="conn-actions">
+          <button type="submit" id="btn-connect" class="btn btn-primary btn-block btn-large">连接并订阅</button>
+          <button type="button" id="btn-disconnect" class="btn btn-danger-soft btn-block btn-large" hidden>断开连接</button>
+          <button type="button" id="btn-clear" class="btn btn-ghost-danger btn-block">清除本机配置</button>
+        </div>
+        <p id="conn-meta" class="fineprint conn-meta" hidden></p>
+        <p class="fineprint">连接信息（含操作员密码）与未决操作记录只保存在当前浏览器 localStorage；清除本机配置或更换浏览器后需要重新填写。页面不会把密码写入日志或调试快照。</p>
+      </form>
+
+      <details class="card ios-details" id="log-details">
+        <summary>
+          <span>诊断与日志</span>
+          <span class="tag">不含密码</span>
+        </summary>
+        <ol id="log-list" class="log-list"></ol>
+        <button type="button" id="btn-clear-log" class="btn btn-ghost btn-small">清空日志</button>
+      </details>
+    </section>
+
+    <!-- Recent result: kept outside the tabs so it is visible right after any operation. -->
+    <section class="card result-card" aria-labelledby="result-title">
+      <div class="card-head">
+        <h2 id="result-title" class="section-title">最近结果</h2>
+        <span id="result-time" class="tag" hidden></span>
+      </div>
+      <div id="result-empty" class="empty">暂无操作记录</div>
+      <div id="result-body" hidden>
+        <p id="result-title-line" class="result-title"></p>
+        <p id="result-detail" class="result-detail"></p>
+        <p id="result-meta" class="result-meta mono"></p>
+      </div>
+    </section>
+
+    <footer class="page-footer">
+      <p>纯静态页面，无 CDN、外部脚本或外部字体。连接信息与未决记录只保存在本机浏览器；请通过 HTTPS 部署，并使用仅限该设备的受限操作员账号。</p>
+    </footer>
+  </main>
+
+  <!-- Fixed translucent bottom tab bar (three-tab primary navigation). -->
+  <nav class="tabbar" aria-label="主导航">
+    <div class="tabbar-inner" id="tabbar" role="tablist" aria-label="页面">
+      <button type="button" id="tab-control" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-control" tabindex="-1">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+          <path d="M12 3v9"></path>
+          <path d="M6.2 6.4a8.2 8.2 0 1 0 11.6 0"></path>
+        </svg>
+        <span class="tab-label">控制</span>
+      </button>
+      <button type="button" id="tab-calibration" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-calibration" tabindex="-1">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 7h10"></path>
+          <path d="M18 7h2"></path>
+          <circle cx="16" cy="7" r="2"></circle>
+          <path d="M4 12h2"></path>
+          <path d="M10 12h10"></path>
+          <circle cx="8" cy="12" r="2"></circle>
+          <path d="M4 17h8"></path>
+          <path d="M16 17h4"></path>
+          <circle cx="14" cy="17" r="2"></circle>
+        </svg>
+        <span class="tab-label">校准</span>
+      </button>
+      <button type="button" id="tab-connection" class="tab-btn" role="tab" aria-selected="true" aria-controls="panel-connection" tabindex="0">
+        <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M5 12.5a10 10 0 0 1 14 0"></path>
+          <path d="M8.2 15.7a5.5 5.5 0 0 1 7.6 0"></path>
+          <circle cx="12" cy="19" r="1.1" fill="currentColor" stroke="none"></circle>
+        </svg>
+        <span class="tab-label">连接</span>
+      </button>
+    </div>
+  </nav>
+
+  <dialog id="confirm-dialog" class="dialog" aria-labelledby="dialog-title" aria-describedby="dialog-body">
+    <h2 id="dialog-title" class="dialog-title"></h2>
+    <div id="dialog-body" class="dialog-body"></div>
+    <div class="dialog-actions">
+      <button type="button" id="dialog-cancel" class="btn btn-secondary">取消</button>
+      <button type="button" id="dialog-confirm" class="btn btn-primary">确认</button>
+    </div>
+  </dialog>
+
+  <div id="boot-error" class="boot-error" role="alert" hidden>页面脚本未能正常加载，请刷新重试。</div>
+  <noscript>
+    <div class="boot-error">本页面需要启用 JavaScript 才能连接 MQTT Broker。</div>
+  </noscript>
+
+  <script src="vendor/mqtt.min.js"></script>
+  <script src="core.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

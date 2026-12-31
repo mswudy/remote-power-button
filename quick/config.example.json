@@ -1,0 +1,13 @@
+{
+  "broker_host": "broker.example.com",
+  "broker_port": 8883,
+  "ca_cert": "/etc/rpb-quick/ca.crt",
+  "username": "rpb-operator",
+  "password": "CHANGE_ME",
+  "device_id": "desk-power-01",
+  "client_id": "rpb-quick",
+  "listen_host": "127.0.0.1",
+  "listen_port": 8090,
+  "pending_file": "/var/lib/rpb-quick/pending.json",
+  "device_tokens": []
+}

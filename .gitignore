@@ -1,0 +1,32 @@
+# Real credentials, device tokens, and certificates
+firmware/include/secrets.h
+quick/config.json
+*.pem
+*.key
+*.crt
+*.p12
+*.pfx
+.env
+.env.*
+!.env.example
+
+# Local runtime state and build outputs
+firmware/.pio/
+quick/__pycache__/
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+panel/tests/.tmp/
+panel/tests/artifacts/
+*.tmp
+*.log
+
+# Local tooling
+.tools/
+
+# Editors and OS files
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

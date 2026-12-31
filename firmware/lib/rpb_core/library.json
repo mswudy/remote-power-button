@@ -1,0 +1,11 @@
+{
+  "name": "rpb_core",
+  "version": "0.1.0",
+  "description": "Portable command, settings and journal logic for the remote power button",
+  "frameworks": "*",
+  "platforms": "*",
+  "dependencies": {
+    "bblanchon/ArduinoJson": "^7.4.2"
+  }
+}
+

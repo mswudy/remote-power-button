@@ -1,0 +1,5 @@
+# Test browser profiles, screenshots, logs and other temporary artifacts.
+tests/.tmp/
+tests/artifacts/
+*.tmp
+*.log

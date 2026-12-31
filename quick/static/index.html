@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>远程电源键</title>
+<link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261228a">
+<link rel="stylesheet" href="/style.css?v=20261228a">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-icon" aria-hidden="true">⏻</span>
+      <h1>远程电源键</h1>
+    </div>
+    <span id="conn-pill" class="pill pill-warn" role="status">连接中</span>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="页面切换">
+    <button class="tab is-active" id="tab-control" role="tab" aria-selected="true" aria-controls="panel-control" type="button">控制</button>
+    <button class="tab" id="tab-debug" role="tab" aria-selected="false" aria-controls="panel-debug" type="button">调试</button>
+  </nav>
+
+  <main>
+    <div id="global-notice" class="notice" role="alert" hidden></div>
+
+    <section id="panel-control" role="tabpanel" aria-labelledby="tab-control">
+      <div class="card warning">
+        <div class="warning-title">这只是“点按电源键”，不是电脑状态开关</div>
+        <p>每次操作都会让舵机真实短按一次电脑电源键；页面不显示、也不保证电脑当前是开机还是关机。</p>
+      </div>
+
+      <div class="card">
+        <div class="status-grid">
+          <div class="status"><span>设备</span><strong id="ctl-online">—</strong></div>
+          <div class="status"><span>就绪</span><strong id="ctl-ready">—</strong></div>
+          <div class="status"><span>已校准</span><strong id="ctl-calibrated">—</strong></div>
+          <div class="status"><span>固件</span><strong id="ctl-fw">—</strong></div>
+        </div>
+        <p id="control-message" class="message" role="status" aria-live="polite">正在读取状态…</p>
+        <button id="tap-button" class="tap-button" type="button" disabled>
+          <span class="tap-icon" aria-hidden="true">⏻</span>
+          <span class="tap-title">点按电源键</span>
+          <span class="tap-sub" id="tap-subtitle">真实触发一次物理短按</span>
+        </button>
+        <button id="ack-button-control" class="ack-button" type="button" hidden>我已检查电脑，结束未决操作</button>
+      </div>
+
+      <p class="hint">需要校准、查看事件或连接诊断？切换到上方“调试”。</p>
+    </section>
+
+    <section id="panel-debug" role="tabpanel" aria-labelledby="tab-debug" hidden>
+      <div class="card">
+        <div class="card-head">
+          <h2>设备与连接</h2>
+          <span class="meta" id="debug-meta"></span>
+        </div>
+        <dl class="kv">
+          <div><dt>后台 ↔ MQTT</dt><dd id="dbg-mqtt">—</dd></div>
+          <div><dt>MQTT 订阅</dt><dd id="dbg-sub">—</dd></div>
+          <div><dt>固件版本</dt><dd id="dbg-fw">—</dd></div>
+          <div><dt>在线 / 就绪 / 已校准</dt><dd id="dbg-state">—</dd></div>
+          <div><dt>最近事件</dt><dd id="dbg-event">—</dd></div>
+          <div><dt>当前操作</dt><dd id="dbg-pending">—</dd></div>
+          <div><dt>最近结果</dt><dd id="dbg-result">—</dd></div>
+        </dl>
+        <details class="raw">
+          <summary>原始状态 JSON</summary>
+          <pre id="raw-json">—</pre>
+        </details>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h2>校准参数</h2>
+          <span class="meta" id="cfg-rev"></span>
+        </div>
+        <form id="config-form" novalidate>
+          <label class="field">
+            <span>静止角度（°）</span>
+            <input id="rest-deg" type="number" inputmode="decimal" min="0" max="180" step="0.5" autocomplete="off">
+            <small>静止/待机角度；保存后可能转动舵机，范围 0–180°，步进 0.5°。</small>
+          </label>
+          <label class="field">
+            <span>按压角度（°）</span>
+            <input id="press-deg" type="number" inputmode="decimal" min="0" max="180" step="0.5" autocomplete="off">
+            <small>按下电源键时的角度；与静止角度至少相差 1°。</small>
+          </label>
+          <label class="field">
+            <span>点按保持（ms）</span>
+            <input id="tap-hold-ms" type="number" inputmode="numeric" min="50" max="2000" step="1" autocomplete="off">
+            <small>50–2000 毫秒；保持时间过短可能导致电源键识别不到。</small>
+          </label>
+          <p id="form-error" class="form-error" role="alert" hidden></p>
+          <p id="cfg-message" class="message" role="status" aria-live="polite"></p>
+          <div class="button-row">
+            <button id="save-config" class="btn btn-primary" type="submit" disabled>保存并应用</button>
+            <button id="reload-config" class="btn" type="button">重新载入设备参数</button>
+            <button id="test-tap" class="btn btn-danger" type="button" disabled>测试点按一次</button>
+          </div>
+          <button id="ack-button-debug" class="ack-button" type="button" hidden>我已检查电脑，结束未决操作</button>
+        </form>
+        <p class="hint">保存参数会真实写入 ESP32，并可能让舵机移动。请先确认机械安全。需要完整校准和连接设置时，可另行部署并打开原始 <code>panel/</code> 控制页。</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">服务后台代为连接设备。本页不需要填写账号、密码、Broker 地址或设备 ID。</footer>
+</div>
+
+<div id="modal" class="modal" hidden>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-title" aria-describedby="modal-text">
+    <h2 id="modal-title">确认写入设备参数</h2>
+    <p id="modal-text"></p>
+    <div class="modal-actions">
+      <button id="modal-cancel" class="btn" type="button">取消</button>
+      <button id="modal-confirm" class="btn btn-primary" type="button">确认并发送</button>
+    </div>
+  </div>
+</div>
+
+<script src="/app.js?v=20261228a"></script>
+</body>
+</html>
